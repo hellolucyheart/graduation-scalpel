@@ -9,12 +9,13 @@ we only chase moves that are already large and still funded.
 Three sleeves, in priority order:
 
 1. Graduation hunter (the money sleeve). A coin whose real quote reserves
-   have climbed past 40 SOL within its first minutes, with the creator
+   have climbed past 55 SOL within its first minutes, with the creator
    still holding and net buy flow still positive, completes its bonding
-   curve often enough -- and pays roughly +70-160% when it does -- to be
-   worth scaling into hard, with the target tiered by how far it has
-   already climbed (0.45 / 1.7 / 3.8 SOL at 40 / 48 / 55 SOL of real
-   reserves, upgrading as it climbs). The per-batch size cap (1% of real
+   curve often enough -- and pays roughly +50-100% when it does -- to be
+   worth scaling into hard, up to 4.2 SOL. Entering earlier, at 40-50
+   SOL, was tested and removed: those coins are mostly head-fakes that
+   fill completely and then dump, while the real completions run too
+   fast to scale into from further back. The per-batch size cap (1% of real
    reserves) forces scale-in over several batches; we keep adding while
    the setup holds and stop chasing if price runs too far past our first
    fill. Exits: creator sells, a hard stop, a trailing stop after a big
@@ -44,7 +45,7 @@ import makefun_bot  # noqa: E402
 SOL = makefun_bot.LAMPORTS_PER_SOL
 
 # --- graduation sleeve -------------------------------------------------
-GRAD_MIN_REAL = 40 * SOL        # real reserves that mark a live graduation run
+GRAD_MIN_REAL = 55 * SOL        # real reserves that mark a live graduation run
 GRAD_MAX_AGE = 200              # slots since creation (about 3-6 minutes)
 GRAD_MIN_FLOW = 3 * SOL         # net buy flow over the trailing window
 GRAD_TARGET = 3_200_000_000     # total lamports to scale into a top-tier setup
@@ -52,7 +53,7 @@ GRAD_TARGET = 3_200_000_000     # total lamports to scale into a top-tier setup
 # 55 SOL has nearly finished the climb, so it earns the full target; a coin
 # at 40-55 SOL is earlier and more often a head-fake, so it earns a smaller
 # ticket that still pays well if it completes. Tier is fixed at entry.
-GRAD_TIERS = ((55 * SOL, 3_800_000_000), (48 * SOL, 1_700_000_000),
+GRAD_TIERS = ((55 * SOL, 4_200_000_000), (48 * SOL, 1_700_000_000),
               (40 * SOL, 450_000_000))
 GRAD_COOLDOWN = 1               # slots between scale-in buys
 GRAD_CHASE = 1.55               # stop adding above this multiple of first price

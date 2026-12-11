@@ -12,10 +12,10 @@ simulated 10 SOL portfolio.
 ## Strategy
 
 - **Graduation hunter** — when a young coin's real quote reserves pass
-  40 SOL with the creator still holding and net buy flow strongly
-  positive, scale in across batches (the 1%-of-reserves cap forces
-  pacing) with conviction tiered by reserves: 0.45 SOL at 40+, 1.7 SOL
-  at 48+, 3.8 SOL at 55+, upgrading the target as a setup climbs. Ride
+  55 SOL with the creator still holding and net buy flow strongly
+  positive, scale in up to 4.2 SOL across batches (the 1%-of-reserves
+  cap forces pacing). Entering earlier was tested and removed: 40-50
+  SOL coins are mostly head-fakes. Ride
   to bonding-curve completion; exit early only if the creator sells,
   price breaks 0.65x average cost, a trailing stop trips after a big
   run, or the setup stalls for a long time stop.
