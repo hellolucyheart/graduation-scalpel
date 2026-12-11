@@ -9,22 +9,22 @@ we only chase moves that are already large and still funded.
 Three sleeves, in priority order:
 
 1. Graduation hunter (the money sleeve). A coin whose real quote reserves
-   have climbed past ~45 SOL within its first minutes, with the creator
+   have climbed past 40 SOL within its first minutes, with the creator
    still holding and net buy flow still positive, completes its bonding
    curve often enough -- and pays roughly +70-160% when it does -- to be
-   worth scaling into hard. The per-batch size cap (1% of real reserves)
-   forces scale-in over several batches; we keep adding while the setup
-   holds and stop chasing if price runs too far past our first fill.
-   Exits: creator sells, a hard stop, or a long time stop. Otherwise we
-   ride to completion, where the harness closes us at final reserves.
+   worth scaling into hard, with the target tiered by how far it has
+   already climbed (0.45 / 1.7 / 3.8 SOL at 40 / 48 / 55 SOL of real
+   reserves, upgrading as it climbs). The per-batch size cap (1% of real
+   reserves) forces scale-in over several batches; we keep adding while
+   the setup holds and stop chasing if price runs too far past our first
+   fill. Exits: creator sells, a hard stop, a trailing stop after a big
+   run, or a long time stop. Otherwise we ride to completion, where the
+   harness closes us at final reserves. A washed-out dip sleeve was
+   tested and removed: it bled in every dev quarter.
 
-2. Washed-out dip (small). A coin that once held >=40 SOL of real reserves
-   and has since fallen to under half its peak price, with buy flow turned
-   positive again, gets a small mean-reversion ticket with a take-profit.
-
-3. Guardrail filler (tiny). The ranking bar needs round trips of at least
+2. Guardrail filler (tiny). The ranking bar needs round trips of at least
    0.01 SOL on at least 20 coins inside a six-hour window. A pacer buys
-   0.02 SOL of a liquid, still-active coin whenever the round-trip count
+   0.012 SOL of a liquid, still-active coin whenever the round-trip count
    falls behind the slot clock, and sells it back a few hundred slots
    later. Filler never takes the last position slot and is sold at once
    if a graduation setup needs the room.
@@ -44,28 +44,34 @@ import makefun_bot  # noqa: E402
 SOL = makefun_bot.LAMPORTS_PER_SOL
 
 # --- graduation sleeve -------------------------------------------------
-GRAD_MIN_REAL = 45 * SOL        # real reserves that mark a live graduation run
-GRAD_MAX_AGE = 900              # slots since creation (about 3-6 minutes)
-GRAD_MIN_FLOW = 2 * SOL         # net buy flow over the trailing window
-GRAD_TARGET = 2_600_000_000     # total lamports to scale into one setup
-GRAD_COOLDOWN = 3               # slots between scale-in buys
+GRAD_MIN_REAL = 40 * SOL        # real reserves that mark a live graduation run
+GRAD_MAX_AGE = 200              # slots since creation (about 3-6 minutes)
+GRAD_MIN_FLOW = 3 * SOL         # net buy flow over the trailing window
+GRAD_TARGET = 3_200_000_000     # total lamports to scale into a top-tier setup
+# Conviction is tiered by real reserves at first sight: a coin already past
+# 55 SOL has nearly finished the climb, so it earns the full target; a coin
+# at 40-55 SOL is earlier and more often a head-fake, so it earns a smaller
+# ticket that still pays well if it completes. Tier is fixed at entry.
+GRAD_TIERS = ((55 * SOL, 3_800_000_000), (48 * SOL, 1_700_000_000),
+              (40 * SOL, 450_000_000))
+GRAD_COOLDOWN = 1               # slots between scale-in buys
 GRAD_CHASE = 1.55               # stop adding above this multiple of first price
-GRAD_STOP = 0.60                # exit below this multiple of average cost
+GRAD_STOP = 0.65                # exit below this multiple of average cost
 GRAD_TIME_STOP = 14_000         # slots to hold a stalled setup
 
 # --- dip sleeve ---------------------------------------------------------
 DIP_PEAK_REAL = 40 * SOL
 DIP_MAX_PRICE_FRAC = 0.45       # of peak price
 DIP_MIN_REAL = 12 * SOL
-DIP_SIZE = 300_000_000
+DIP_SIZE = 0  # dip sleeve disabled: it bled in every dev quarter
 DIP_TAKE = 1.80
 DIP_STOP = 0.58
 DIP_TIME_STOP = 7_000
 
 # --- filler sleeve ------------------------------------------------------
-FILL_SIZE = 20_000_000          # 0.02 SOL, above the 0.01 round-trip bar
-FILL_PACE_SLOTS = 3_200         # one round trip per this many slots of pace
-FILL_HOLD = 260                 # slots before selling a filler back
+FILL_SIZE = 12_000_000          # 0.02 SOL, above the 0.01 round-trip bar
+FILL_PACE_SLOTS = 2_800         # one round trip per this many slots of pace
+FILL_HOLD = 90                  # slots before selling a filler back
 FILL_MIN_REAL = 8 * SOL
 
 FLOW_WINDOW = 150               # slots of signed flow we remember per coin
@@ -93,7 +99,8 @@ class Coin:
 class Ticket:
     """What we remember about a position we opened, by sleeve."""
 
-    __slots__ = ("sleeve", "first_price", "spent", "opened_slot", "last_buy_slot")
+    __slots__ = ("sleeve", "first_price", "spent", "opened_slot", "last_buy_slot",
+                 "target", "peak_price")
 
     def __init__(self, sleeve, price, slot):
         self.sleeve = sleeve
@@ -101,6 +108,8 @@ class Ticket:
         self.spent = 0
         self.opened_slot = slot
         self.last_buy_slot = -10**9
+        self.target = 0
+        self.peak_price = price
 
 
 coins = {}
@@ -233,11 +242,17 @@ def on_batch(state, batch):
         avg_cost = holding.cost_lamports / holding.token_amount if holding.token_amount else 0.0
         coin = coins.get(mint)
         reason = None
+        if ticket is not None and price > ticket.peak_price:
+            ticket.peak_price = price
         if sleeve == "grad":
             if coin is not None and coin.creator_sold:
                 reason = "creator sold"
             elif avg_cost > 0 and price < GRAD_STOP * avg_cost:
                 reason = "stop"
+            elif (ticket is not None and avg_cost > 0
+                  and ticket.peak_price > 1.45 * avg_cost
+                  and price < 0.72 * ticket.peak_price):
+                reason = "trailing stop"
             elif ticket and slot - ticket.opened_slot > GRAD_TIME_STOP:
                 reason = "time"
         elif sleeve == "dip":
@@ -285,7 +300,7 @@ def on_batch(state, batch):
         curve = state.curves[mint]
         price = curve_price(curve)
         if ticket is not None:
-            if ticket.spent >= GRAD_TARGET:
+            if ticket.spent >= (ticket.target or GRAD_TARGET):
                 continue
             if slot - ticket.last_buy_slot < GRAD_COOLDOWN:
                 continue
@@ -304,12 +319,22 @@ def on_batch(state, batch):
             selling.add(filler)
             free -= tx
         cap = state.max_buy_lamports(mint)
-        want = GRAD_TARGET - (ticket.spent if ticket else 0)
+        if ticket is None:
+            tier_target = next(t for floor, t in GRAD_TIERS
+                               if curve.real_quote_reserves >= floor)
+        else:
+            # A setup that keeps climbing earns the higher tier's target.
+            climbed = next(t for floor, t in GRAD_TIERS
+                           if curve.real_quote_reserves >= floor)
+            tier_target = max(ticket.target or GRAD_TARGET, climbed)
+            ticket.target = tier_target
+        want = tier_target - (ticket.spent if ticket else 0)
         amount = min(cap, want)
         if amount < 10_000_000 or free < amount + tx:
             continue
         if ticket is None:
             ticket = tickets[mint] = Ticket("grad", price, slot)
+            ticket.target = tier_target
         ticket.spent += amount
         ticket.last_buy_slot = slot
         orders.append({"side": "buy", "mint": mint, "quote_lamports": amount,
