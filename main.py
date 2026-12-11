@@ -75,6 +75,11 @@ FILL_HOLD = 90                  # slots before selling a filler back
 FILL_MIN_REAL = 8 * SOL
 
 FLOW_WINDOW = 150               # slots of signed flow we remember per coin
+# Slippage tolerance is wide open on purpose: orders fill two slots after
+# the decision, and a graduation run can double price inside that lag.
+# A tighter bound does not protect the fill price -- it just gets the
+# order rejected, which is how a bot watches a completion from outside.
+SLIPPAGE_BPS = 10_000
 
 
 class Coin:
@@ -268,7 +273,7 @@ def on_batch(state, batch):
         if reason and len(orders) < max_orders and free >= tx:
             orders.append({"side": "sell", "mint": mint,
                            "token_amount": holding.token_amount,
-                           "max_slippage_bps": 5000})
+                           "max_slippage_bps": SLIPPAGE_BPS})
             free -= tx
 
     selling = {o["mint"] for o in orders if o["side"] == "sell"}
@@ -315,7 +320,7 @@ def on_batch(state, batch):
                 continue
             orders.append({"side": "sell", "mint": filler,
                            "token_amount": state.positions[filler].token_amount,
-                           "max_slippage_bps": 5000})
+                           "max_slippage_bps": SLIPPAGE_BPS})
             selling.add(filler)
             free -= tx
         cap = state.max_buy_lamports(mint)
@@ -338,7 +343,7 @@ def on_batch(state, batch):
         ticket.spent += amount
         ticket.last_buy_slot = slot
         orders.append({"side": "buy", "mint": mint, "quote_lamports": amount,
-                       "max_slippage_bps": 5000})
+                       "max_slippage_bps": SLIPPAGE_BPS})
         free -= amount + tx
 
     # --- dip entries -----------------------------------------------------
@@ -356,7 +361,7 @@ def on_batch(state, batch):
         ticket.spent = amount
         ticket.last_buy_slot = slot
         orders.append({"side": "buy", "mint": mint, "quote_lamports": amount,
-                       "max_slippage_bps": 2500})
+                       "max_slippage_bps": SLIPPAGE_BPS})
         free -= amount + tx
         break  # one dip at a time; graduation keeps the rest of the book
 
@@ -384,7 +389,7 @@ def on_batch(state, batch):
             ticket.spent = amount
             ticket.last_buy_slot = slot
             orders.append({"side": "buy", "mint": mint, "quote_lamports": amount,
-                           "max_slippage_bps": 2500})
+                           "max_slippage_bps": SLIPPAGE_BPS})
             free -= amount + tx
             break
 
